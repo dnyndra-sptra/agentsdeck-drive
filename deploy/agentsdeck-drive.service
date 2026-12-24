@@ -1,0 +1,36 @@
+# Contoh unit systemd untuk menjalankan AgentsDeck Drive sebagai layanan latar.
+#
+# 1. Ganti USERNAME_ANDA dengan user Linux yang menjalankan drive (mis. hasil `whoami`).
+# 2. Ganti /opt/agentsdeck-drive bila folder aplikasi Anda berbeda.
+# 3. Ganti path ExecStart dengan hasil `command -v node` (node harus >= 24.7).
+# 4. Salin ke /etc/systemd/system/agentsdeck-drive.service
+# 5. sudo systemctl daemon-reload && sudo systemctl enable --now agentsdeck-drive
+#    Lihat log: journalctl -u agentsdeck-drive -f
+
+[Unit]
+Description=AgentsDeck Drive (personal web file manager)
+After=network.target
+
+[Service]
+Type=simple
+User=USERNAME_ANDA
+Group=USERNAME_ANDA
+WorkingDirectory=/opt/agentsdeck-drive
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8090
+Environment=DRIVE_ROOT=/opt/agentsdeck-drive
+# Bila ingin diakses dari perangkat lain di LAN, ganti HOST menjadi 0.0.0.0
+# Environment=FFMPEG=/usr/bin/ffmpeg
+ExecStart=/usr/bin/node server/index.js
+Restart=always
+RestartSec=2
+
+# Pengerasan ringan: hanya folder data yang boleh ditulis
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/agentsdeck-drive/data
+
+[Install]
+WantedBy=multi-user.target

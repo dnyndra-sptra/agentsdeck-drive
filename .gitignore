@@ -1,0 +1,19 @@
+# Dependensi
+node_modules/
+web/node_modules/
+
+# Data pengguna (database, berkas, thumbnail, unggahan sementara)
+data/
+
+# Rahasia / konfigurasi lokal
+.env
+.env.local
+
+# Log & file sementara
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Catatan: web/dist SENGAJA ikut di-commit supaya proyek bisa langsung dijalankan
+# tanpa perlu build ulang frontend (lihat README bagian "Mode pengembang").

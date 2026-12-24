@@ -1,0 +1,30 @@
+# Contoh Caddyfile — OPSIONAL, hanya bila Anda ingin HTTPS (mis. punya domain,
+# atau ingin HTTPS di jaringan lokal dengan sertifikat internal Caddy).
+#
+# Domain dengan DNS A mengarah ke IP publik server ini (port 80 & 443 harus terbuka):
+#   ganti "drive.example.com" dengan domain Anda, lalu:
+#     sudo systemctl reload caddy
+#
+# Untuk HTTPS tanpa domain (hanya LAN, sertifikat internal Caddy):
+#   pakai alamat LAN, mis. "192.168.1.10" atau "drive.local", browser akan
+#   memperingatkan sertifikat self-signed — itu normal.
+#
+# Aplikasi tetap bind ke 127.0.0.1:8090; Caddy yang mendengarkan 80/443.
+
+drive.example.com {
+	encode zstd gzip
+
+	# flush_interval -1 wajib agar upload tus, streaming download, dan ZIP
+	# on-the-fly tidak ditahan di buffer Caddy.
+	reverse_proxy 127.0.0.1:8090 {
+		flush_interval -1
+		transport http {
+			read_timeout 0
+			write_timeout 0
+			response_header_timeout 0
+		}
+	}
+
+	header -Server
+	header Strict-Transport-Security "max-age=31536000"
+}

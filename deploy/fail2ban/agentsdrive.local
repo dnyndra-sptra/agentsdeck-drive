@@ -1,0 +1,35 @@
+# Contoh jail fail2ban untuk AgentsDeck Drive (opsional — Linux + nftables).
+# Pasang di: /etc/fail2ban/jail.d/agentsdrive.local
+#
+# SYARAT:
+# - Aplikasi dijalankan lewat systemd dengan nama unit "agentsdeck-drive"
+#   (lihat deploy/agentsdeck-drive.service), sehingga log masuk ke journald.
+# - Sesuaikan journalmatch & _daemon di deploy/fail2ban/agentsdrive.conf
+#   bila nama unit Anda berbeda.
+# - Ganti 203.0.113.10 (contoh) dengan IP publik Anda sendiri agar tidak pernah di-ban.
+# - Aksi "custom-notify" adalah aksi kustom di server penulis; bila tidak ada,
+#   hapus baris itu dan pakai hanya "action = %(action_)s".
+#
+# Setelah dipasang:
+#   sudo fail2ban-client -t && sudo systemctl reload fail2ban
+#   sudo fail2ban-client status agentsdrive
+#   sudo fail2ban-regex systemd-journal /etc/fail2ban/filter.d/agentsdrive.conf \
+#        --journalmatch "_SYSTEMD_UNIT=agentsdeck-drive.service"
+
+[agentsdrive]
+enabled = true
+filter = agentsdrive
+backend = systemd
+journalmatch = _SYSTEMD_UNIT=agentsdeck-drive.service
+port = http,https
+protocol = tcp
+
+# 6x login gagal dalam 10 menit -> ban 1 jam, hanya untuk port web (SSH tetap bisa diakses)
+maxretry = 6
+findtime = 10m
+bantime = 1h
+
+# Loopback + IP admin Anda
+ignoreip = 127.0.0.1/8 ::1 203.0.113.10
+
+action = %(action_)s
