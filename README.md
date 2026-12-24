@@ -24,7 +24,7 @@ Tidak butuh domain, tidak butuh cloud, tidak butuh database eksternal. Satu pros
 8. [Konfigurasi (variabel lingkungan / `.env`)](#8-konfigurasi-variabel-lingkungan--env)
 9. [Lokasi data, backup, dan restore](#9-lokasi-data-backup-dan-restore)
 10. [Perintah CLI (lupa sandi, reset 2FA, dll.)](#10-perintah-cli-lupa-sandi-reset-2fa-dll)
-11. [Opsional: HTTPS & domain (Caddy)](#11-opsional-https--domain-caddy)
+11. [Akses dari luar jaringan (internet): domain, Cloudflare Tunnel, atau Tailscale](#11-akses-dari-luar-jaringan-internet-domain-cloudflare-tunnel-atau-tailscale)
 12. [Opsional: fail2ban (Linux)](#12-opsional-fail2ban-linux)
 13. [Uji otomatis (npm test)](#13-uji-otomatis-npm-test)
 14. [Troubleshooting](#14-troubleshooting)
@@ -287,7 +287,9 @@ Windows: *Windows Defender Firewall → Advanced settings → Inbound Rules → 
 
 **Cek cepat dari perangkat lain:** buka `http://<IP-SERVER>:8090/api/auth/status` — bila muncul `{"authenticated":false,...}` berarti sudah tersambung.
 
-> ⚠️ Koneksi HTTP biasa (tanpa HTTPS) berarti kata sandi dan berkas dikirim tanpa enkripsi. Ini **aman-aman saja untuk jaringan rumah/LAN tepercaya**, tetapi jangan pernah membuka port 8090 langsung ke internet. Kalau butuh HTTPS (baik dengan domain maupun sertifikat internal di LAN), pakai [Caddy](#11-opsional-https--domain-caddy).
+**Siapa saja yang bisa mengakses?** Begitu `HOST=0.0.0.0`, **semua perangkat di jaringan yang sama** bisa membuka *halaman login* drive Anda. Isi berkas tetap terkunci: butuh kata sandi (dan 2FA bila diaktifkan), dan percobaan berulang kena rate-limit. Ini normal untuk Wi-Fi rumah yang tepercaya. Jangan pakai mode ini di Wi-Fi publik/kos/kantor bersama; kalau Anda hanya ingin akses dari perangkat sendiri tanpa terbuka ke LAN, pakai [Tailscale](#11c-tailscale-gratis-tanpa-domain-paling-aman-untuk-pemakaian-pribadi) (aplikasi tetap di `127.0.0.1`).
+
+> ⚠️ Koneksi HTTP biasa (tanpa HTTPS) berarti kata sandi dan berkas dikirim tanpa enkripsi. Ini **aman-aman saja untuk jaringan rumah/LAN tepercaya**, tetapi jangan pernah membuka port 8090 langsung ke internet. Untuk akses dari luar jaringan/HTTPS, lihat [bagian 11](#11-akses-dari-luar-jaringan-internet-domain-cloudflare-tunnel-atau-tailscale).
 
 ---
 
@@ -366,21 +368,115 @@ sudo -u USERNAME_ANDA DRIVE_ROOT=/opt/agentsdeck-drive node server/cli.js set-pa
 
 ---
 
-## 11. Opsional: HTTPS & domain (Caddy)
+## 11. Akses dari luar jaringan (internet): domain, Cloudflare Tunnel, atau Tailscale
 
-Bagian ini **hanya perlu** bila Anda punya domain dan ingin mengakses drive dari internet dengan HTTPS, atau ingin HTTPS di jaringan lokal dengan sertifikat internal. Tanpa ini pun drive lokal sudah berfungsi penuh.
+Bagian [7](#7-akses-dari-hp--perangkat-lain-di-jaringan-lokal-lan) membuka drive untuk perangkat di **jaringan yang sama (LAN)**. Kalau Anda ingin membukanya dari **mana saja** — seperti layanan cloud pribadi — ada tiga pilihan. Semuanya membiarkan aplikasi tetap di `HOST=127.0.0.1` (tidak terbuka ke LAN); koneksi masuk lewat proxy/tunnel.
 
-**Dengan domain:**
+| | **A. Domain + IP publik (Caddy)** | **B. Cloudflare Tunnel** | **C. Tailscale (Serve / Funnel)** |
+| :--- | :--- | :--- | :--- |
+| Butuh domain sendiri | Ya | Ya | Tidak (dapat alamat `*.ts.net`) |
+| Butuh IP publik & buka port | Ya (80 & 443) | Tidak | Tidak |
+| Bisa di balik CGNAT / Wi-Fi rumah | Tidak (perlu port-forward) | Ya | Ya |
+| Biaya | domain + VPS/IP publik | gratis (cukup bayar domain) | gratis (paket Personal) |
+| Siapa yang bisa membuka | siapa saja di internet (dilindungi sandi + 2FA) | siapa saja di internet; opsional dibatasi Cloudflare Access | hanya perangkat di akun Tailscale Anda (Funnel: siapa saja) |
+| Paling cocok untuk | punya VPS/IP publik + domain — **cara yang dipakai penulis** | ingin URL `drive.domainanda.com` tanpa buka port | akses pribadi dari HP/laptop sendiri, tanpa domain |
 
-1. Buat record DNS `A` untuk subdomain (mis. `drive.contoh.com`) mengarah ke IP publik server. Buka juga port 80 dan 443 di firewall.
-2. Pasang Caddy: <https://caddyserver.com/docs/install>.
-3. Salin `deploy/Caddyfile.example` menjadi `/etc/caddy/Caddyfile`, ganti `drive.example.com` dengan domain Anda. Aplikasi tetap di `HOST=127.0.0.1`, `PORT=8090` — Caddy yang menerima koneksi 80/443 dan meneruskan ke aplikasi. Baris `flush_interval -1` wajib ada supaya upload/streaming tidak tertahan buffer.
-4. `sudo systemctl reload caddy` — sertifikat Let's Encrypt diambil otomatis.
+**Rekomendasi cepat**
+
+- **Punya VPS / IP publik + domain** → pakai **A**: paling cepat dan langsung, tanpa perantara.
+- **Tidak punya IP publik (internet rumah CGNAT) tapi ingin domain sendiri** → **B**: gratis, tidak perlu membuka port apa pun.
+- **Hanya untuk Anda sendiri (dan keluarga) — ingin paling aman & tanpa domain** → **C**: tidak ada yang terekspos ke internet, cukup pasang aplikasi Tailscale di HP/laptop.
+- Boleh digabung: **C** untuk pemakaian harian, **B** untuk tautan publik.
+
+> ⚠️ **Sebelum membuka ke internet:** ganti kata sandi awal, aktifkan **2FA**, dan pertimbangkan fail2ban ([bagian 12](#12-opsional-fail2ban-linux)). Aplikasi ini single-user — jangan bagikan kata sandi ke orang lain.
+
+### 11.A Domain sendiri + server dengan IP publik (Caddy + Let's Encrypt)
+
+Cocok bila server Anda punya IP publik (VPS, atau komputer rumah dengan port-forward 80 & 443 di router) dan Anda punya domain.
+
+1. Buat record DNS **A** untuk subdomain (mis. `drive.contoh.com`) mengarah ke IP publik server. Buka port 80 dan 443 di firewall server.
+2. Pasang Caddy: panduan di <https://caddyserver.com/docs/install> (Ubuntu/Debian: `sudo apt-get install -y caddy`).
+3. Salin `deploy/Caddyfile.example` menjadi `/etc/caddy/Caddyfile`, ganti `drive.example.com` dengan domain Anda. Aplikasi tetap di `HOST=127.0.0.1`, `PORT=8090` — Caddy yang mendengarkan 80/443 dan meneruskan ke aplikasi. Baris `flush_interval -1` wajib ada supaya upload/streaming tidak tertahan buffer.
+4. `sudo systemctl reload caddy` — sertifikat Let's Encrypt diambil otomatis (port 80 harus bisa diakses dari internet untuk verifikasi awal).
 5. Buka `https://drive.contoh.com`.
 
-**Tanpa domain (HTTPS di LAN):** di Caddyfile pakai alamat IP LAN atau nama host lokal, contohnya `192.168.1.20 { tls internal ... }`; browser akan memperingatkan sertifikat internal Caddy (bisa diabaikan / dipasang trust-nya).
+Catatan: bila internet di rumah memakai **CGNAT** (Anda tidak bisa port-forward 80/443 dari router), opsi ini tidak jalan → pakai **11.B Cloudflare Tunnel**.
 
-Setelah lewat HTTPS, cookie sesi otomatis memakai atribut `Secure`.
+### 11.B Cloudflare Tunnel (gratis, tanpa buka port, butuh domain sendiri)
+
+Cloudflare Tunnel membuat koneksi **keluar** dari server Anda ke jaringan Cloudflare, jadi tidak perlu IP publik, port-forward, atau membuka firewall. HTTPS diurus Cloudflare. Aplikasi tetap `HOST=127.0.0.1`.
+
+**Siapkan:** domain sendiri (belum harus di Cloudflare; boleh dibeli di registrar mana saja — domain `.my.id`/`.xyz` dll. murah) dan akun Cloudflare gratis. *Catatan: subdomain gratis seperti DuckDNS/No-IP tidak bisa dipakai di sini karena cara ini butuh zona DNS penuh.*
+
+1. **Masukkan domain ke Cloudflare:** di dashboard Cloudflare → *Add a domain* → pilih paket **Free** → salin 2 nameserver yang diberikan → ganti nameserver domain Anda di registrar → tunggu status *Active* (biasanya beberapa menit, bisa sampai 24 jam).
+2. **Pasang `cloudflared` di server** (Linux x86_64):
+   ```bash
+   curl -L -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+   sudo install -m 755 cloudflared /usr/local/bin/cloudflared
+   cloudflared --version
+   ```
+   macOS: `brew install cloudflared` · Windows: `winget install --id Cloudflare.cloudflared` · panduan lengkap: <https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/>
+3. **Buat tunnel di dashboard (paling mudah):** buka <https://one.dash.cloudflare.com> → **Networks → Tunnels → Create a tunnel** → pilih **Cloudflared** → beri nama (mis. `agentsdeck`) → layar berikutnya menampilkan perintah instalasi untuk server Anda, seperti:
+   ```bash
+   sudo cloudflared service install <TOKEN-DARI-DASHBOARD>
+   ```
+   Jalankan di server, lalu di dashboard tunggu sampai status connector **Connected**.
+4. **Tambahkan Public Hostname:** di tunnel yang sama → tab **Public Hostname** → *Add a public hostname*:
+   - Subdomain: `drive`, Domain: `contoh.com` (pilih dari daftar)
+   - Service: **HTTP** → URL: `localhost:8090`
+   - Save
+5. **Buka `https://drive.contoh.com`** — sertifikat HTTPS otomatis dari Cloudflare, tidak ada port yang perlu dibuka.
+
+**Opsional — kunci lagi dengan Cloudflare Access (gratis s.d. 50 pengguna):** di Zero Trust → **Access → Applications → Add an application → Self-hosted** → domain `drive.contoh.com` → policy **Allow** dengan kriteria *Emails* = email Anda. Pengunjung harus memasukkan kode OTP email dulu sebelum sampai ke halaman login drive.
+
+**Catatan penting:**
+
+- Paket Cloudflare Free/Pro membatasi **body request 100 MB**. Aplikasi ini mengunggah dalam **potongan 8 MB** (tus), jadi berkas besar tetap aman. Jangan pakai Cloudflare gratis untuk streaming video berat (kebijakan CDN mereka).
+- Jangan mengaktifkan cache untuk `/api/*` (tunnel secara default hanya meneruskan permintaan — tidak perlu diubah).
+- IP asli pengunjung diteruskan Cloudflare, jadi rate-limit login dan fail2ban tetap bekerja.
+
+**Uji coba cepat tanpa akun (sementara):** bila `cloudflared` sudah terpasang, jalankan `cloudflared tunnel --url http://localhost:8090` → Cloudflare memberi URL acak `https://xxxx.trycloudflare.com` selama proses berjalan. Cocok untuk demo; jangan untuk pemakaian permanen.
+
+### 11.C Tailscale (gratis, tanpa domain, paling aman untuk pemakaian pribadi)
+
+Tailscale membentuk jaringan privat (WireGuard) antar perangkat yang login ke akun yang sama. Server tidak perlu membuka port apa pun; hanya perangkat Anda yang bisa masuk. **Ini rekomendasi paling sederhana untuk akses dari HP/laptop sendiri.**
+
+1. **Pasang di server:** <https://tailscale.com/download/linux> atau:
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up        # login lewat browser dengan akun Google/email Anda
+   ```
+2. **Pasang di HP/laptop** (aplikasi Tailscale dari App Store / Play Store / <https://tailscale.com/download>) lalu login dengan **akun yang sama**.
+3. **Bagikan drive ke perangkat Anda dengan HTTPS otomatis:**
+   ```bash
+   sudo tailscale serve --bg localhost:8090
+   tailscale serve status
+   ```
+   Perintah ini memproksi `http://127.0.0.1:8090` menjadi `https://<nama-server>.<tailnet>.ts.net` (sertifikat HTTPS asli; `HOST` tetap `127.0.0.1`). Buka URL tersebut dari HP/laptop yang sudah login Tailscale. Syarat: *MagicDNS* dan *HTTPS Certificates* aktif di admin console Tailscale → **DNS** (untuk tailnet baru biasanya sudah aktif). Matikan: `sudo tailscale serve reset`.
+4. **Ingin bisa dibuka siapa saja tanpa memasang Tailscale?** Tambahkan **Funnel** (fitur beta, gratis; URL `*.ts.net` bisa diakses publik):
+   ```bash
+   sudo tailscale funnel --bg localhost:8090
+   ```
+   Perintah pertama akan menampilkan tautan untuk mengaktifkan Funnel di admin console. Funnel hanya mendengarkan di port 443/8443/10000 dan punya batas bandwidth — lebih pas untuk berbagi tautan sesekali.
+
+Tanpa `tailscale serve`, Anda juga bisa membuka `http://<IP-Tailscale-100.x>:8090` asal `HOST=0.0.0.0` — tapi itu ikut membuka port ke LAN; `tailscale serve` lebih rapi dan sudah HTTPS.
+
+### 11.D HTTPS untuk LAN saja (tanpa internet)
+
+Kalau hanya ingin HTTPS di jaringan lokal, pakai Caddy dengan `tls internal`:
+
+```
+192.168.1.20 {
+	tls internal
+	reverse_proxy 127.0.0.1:8090 {
+		flush_interval -1
+	}
+}
+```
+
+Browser akan memperingatkan sertifikat internal Caddy — bisa diabaikan atau dipasang trust-nya.
+
+Pada semua opsi HTTPS di atas, cookie sesi otomatis memakai atribut `Secure`.
 
 ---
 
