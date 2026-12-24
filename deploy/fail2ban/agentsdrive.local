@@ -15,6 +15,12 @@
 #   sudo fail2ban-client status agentsdrive
 #   sudo fail2ban-regex systemd-journal /etc/fail2ban/filter.d/agentsdrive.conf \
 #        --journalmatch "_SYSTEMD_UNIT=agentsdeck-drive.service"
+#
+# Jika ada yang ter-ban (termasuk Anda sendiri):
+#   sudo fail2ban-client set agentsdrive unbanip <IP>     # buka satu IP
+#   sudo fail2ban-client unban --all                      # buka semua ban (semua jail)
+# Ban hanya mengenai port http/https, jadi SSH tetap bisa dipakai untuk unban.
+# Atau tunggu habis: bantime = 1h.
 
 [agentsdrive]
 enabled = true

@@ -407,7 +407,32 @@ Aplikasi sudah punya rate-limit login sendiri (8 kegagalan / 15 menit per IP →
         --journalmatch "_SYSTEMD_UNIT=agentsdeck-drive.service"
    ```
 
-Aturan bawaan: 6 kali login gagal dalam 10 menit → ban 1 jam, hanya pada port web (`http,https`), jadi SSH tidak ikut terblokir. Buka ban manual: `sudo fail2ban-client set agentsdrive unbanip <IP>`.
+Aturan bawaan: 6 kali login gagal dalam 10 menit → ban 1 jam, hanya pada port web (`http,https`), jadi SSH tidak ikut terblokir.
+
+### Jika Anda (atau pengguna lain) ter-ban — cara membuka ban
+
+Gejalanya di browser: halaman drive **sama sekali tidak bisa dibuka** (`ERR_CONNECTION_REFUSED` / "koneksi ditolak"), bukan halaman "kata sandi salah" atau 429. Karena ban hanya mengenai port web, **SSH dan akses langsung ke komputer server tetap bisa dipakai** untuk membuka ban.
+
+```bash
+# 1. Lihat apakah ada yang sedang ter-ban
+sudo fail2ban-client status agentsdrive
+
+# 2. Buka ban satu IP (jalankan di SSH / terminal server)
+sudo fail2ban-client set agentsdrive unbanip 203.0.113.10
+
+# 3. Buka SEMUA ban di semua jail (termasuk IP penyerang yang mungkin masih aktif)
+sudo fail2ban-client unban --all
+```
+
+Cara lain untuk keluar dari ban:
+
+- **Tunggu habis sendiri** — default 1 jam sejak percobaan gagal terakhir (`bantime = 1h`); tidak perlu melakukan apa pun.
+- **Pindah jaringan/IP** — mis. dari Wi-Fi ke hotspot. Tetap perbaiki dulu penyebabnya (sandi lupa, dll.).
+- **Lihat riwayat & log:** `sudo grep '\[agentsdrive\]' /var/log/fail2ban.log | tail -20` — baris `Ban <IP>` / `Found <IP>` menunjukkan kejadiannya.
+- **Matikan jail sementara:** `sudo fail2ban-client stop agentsdrive` (akan aktif lagi setelah fail2ban di-reload/restart). Permanen: ubah `enabled = false` di `/etc/fail2ban/jail.d/agentsdrive.local` lalu `sudo systemctl reload fail2ban`.
+- **Agar IP Anda tidak ter-ban lagi** (mis. IP publik berubah-ubah): cek IP publik Anda (mis. buka <https://ifconfig.me>), lalu tambahkan ke `ignoreip` di `/etc/fail2ban/jail.d/agentsdrive.local` dan `sudo systemctl reload fail2ban`.
+- **Ter-ban karena berulang kali salah sandi:** setelah di-unban, reset kata sandi langsung dari server — `node server/cli.js set-password 'SandiBaruYangPanjang123'` lalu `node server/cli.js clear-throttle` — kemudian login lagi.
+- **Untuk pengguna lain yang minta bantuan:** minta mereka menjalankan `sudo fail2ban-client status agentsdrive` untuk melihat IP-nya, lalu `sudo fail2ban-client set agentsdrive unbanip <IP>`; cukup itu, tidak perlu mengubah konfigurasi.
 
 ---
 
@@ -440,7 +465,8 @@ Hasil yang diharapkan: `77 passed, 0 failed`. Bila server memakai port lain: `BA
 | `Cannot find module '@img/sharp-...'` setelah pindah OS/arsitektur | `npm rebuild sharp` (atau hapus `node_modules` lalu `npm install --omit=dev`). |
 | Thumbnail video kosong, gambar normal | `ffmpeg` tidak ditemukan. Pasang ffmpeg dan pastikan ada di PATH, atau set `FFMPEG=/path/ke/ffmpeg`. Berkas tetap bisa diunggah/unduh. |
 | Login selalu "Kata sandi salah" | Periksa `data/initial-password.txt`; bila sudah pernah diganti, pakai sandi baru. Lupa sandi → `node server/cli.js set-password 'SandiBaruYangPanjang123'`. |
-| HTTP 429 "Terlalu banyak percobaan" | Rate-limit 8 kegagalan / 15 menit. Tunggu 15 menit atau `node server/cli.js clear-throttle`. |
+| HTTP 429 "Terlalu banyak percobaan" | Rate-limit internal aplikasi: 8 kegagalan / 15 menit. Tunggu 15 menit atau `node server/cli.js clear-throttle`. |
+| Halaman drive tidak bisa dibuka sama sekali ("koneksi ditolak") setelah beberapa kali salah sandi | Kemungkinan IP Anda di-ban oleh fail2ban (hanya bila Anda memasangnya di [bagian 12](#12-opsional-fail2ban-linux)). Buka ban dari SSH/terminal server: `sudo fail2ban-client set agentsdrive unbanip <IP-ANDA>`, lihat daftar dengan `sudo fail2ban-client status agentsdrive`. Atau tunggu 1 jam. |
 | 2FA hilang (HP hilang/ganti) | Pakai kode pemulihan, atau `node server/cli.js reset-2fa` dari terminal server lalu login ulang. |
 | Drive tidak bisa dibuka dari HP | Pastikan `HOST=0.0.0.0`, HP & server di jaringan yang sama, pakai IP LAN (bukan `127.0.0.1`), dan port 8090 diizinkan firewall. |
 | Upload besar berhenti di tengah jalan | Biarkan jaringan pulih lalu tekan **Lanjutkan** di panel unggahan — unggahan diteruskan dari byte terakhir. Jangan tutup tab sebelum selesai. |
